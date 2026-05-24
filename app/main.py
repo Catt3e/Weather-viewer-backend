@@ -1,6 +1,15 @@
-from fastapi import FastAPI
+from typing import Annotated
+from fastapi import FastAPI, Depends
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import session
 
-from app.api.routes import router
+from app.core.database import init_db, get_db
 
-app = FastAPI(title="Weather Viewer Backend")
-app.include_router(router, prefix="/api")
+app = FastAPI()
+
+db_dependency = Annotated[session, Depends(get_db)]
+init_db()
+
+@app.get("/")
+async def root():
+    return {"message": "Welcome to the Weather Viewer API!"}

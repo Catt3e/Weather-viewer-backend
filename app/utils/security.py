@@ -1,0 +1,73 @@
+from datetime import timedelta, datetime
+from app.core.config import *
+from typing import Optional
+from jose import JWTError, jwt
+from passlib.context import CryptContext
+from fastapi.security import OAuth2PasswordBearer
+from app.schemas import *
+from sqlalchemy.orm import Session
+from app.models.user import User
+
+oauth2_scheme = OAuth2PasswordBearer(tokenUrl="login")
+pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
+
+def get_password_hash(password: str):
+    return pwd_context.hash(password)
+
+def verify_password(plain_password: str, hashed_password: str):
+    return pwd_context.verify(plain_password, hashed_password)
+
+def create_access_token(data: dict, expires_delta: Optional[timedelta] = None):
+    to_encode = data.copy()
+    if expires_delta:
+        expire = datetime.utcnow() + expires_delta
+    else:
+        expire = datetime.utcnow() + timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES)
+    to_encode.update({"exp": expire, "type": "access"})
+    encoded_jwt = jwt.encode(to_encode, settings.SECRET_KEY, algorithm=settings.ALGORITHM)
+    return encoded_jwt
+
+def create_refresh_token(data: dict):
+    to_encode = data.copy()
+    expire = datetime.utcnow() + timedelta(minutes=settings.REFRESH_TOKEN_EXPIRE_MINUTES)
+    to_encode.update({"exp": expire, "type": "refresh"})
+    encoded_jwt = jwt.encode(to_encode, settings.SECRET_KEY, algorithm=settings.ALGORITHM)
+    return encoded_jwt
+
+def verify_access_token(token: str):
+    try:
+        payload = jwt.decode(token, settings.SECRET_KEY, algorithms=[settings.ALGORITHM])
+        if payload.get("type") != "access":
+            raise JWTError("Invalid token type")
+        return payload
+    except JWTError:
+        return None
+    
+def verify_refresh_token(token: str):
+    try:
+        payload = jwt.decode(token, settings.SECRET_KEY, algorithms=[settings.ALGORITHM])
+        if payload.get("type") != "refresh":
+            raise JWTError("Invalid token type")
+        return payload
+    except JWTError:
+        return None
+
+def validate_credentials(user: LoginRequest, db: Session):
+    db_user = get_user_by_email(user.email, db) or get_user_by_username(user.username, db)
+    if not db_user:
+        return False
+    if not verify_password(user.password, db_user.hashed_password):
+        return False
+    return db_user
+
+def get_user_by_email(email: str, db: Session):
+    try:
+        return db.query(User).filter(User.email == email).first()
+    except Exception as e:
+        return None
+    
+def get_user_by_username(username: str, db: Session):
+    try:
+        return db.query(User).filter(User.username == username).first()
+    except Exception as e:
+        return None
