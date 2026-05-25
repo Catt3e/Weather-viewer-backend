@@ -1,13 +1,15 @@
 from typing import Annotated
 from fastapi import FastAPI, Depends
-from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import session
+from sqlalchemy.orm import Session
 
 from app.core.database import init_db, get_db
 
-app = FastAPI()
+from app.api.v1.endpoints import auth
 
-db_dependency = Annotated[session, Depends(get_db)]
+app = FastAPI()
+app.include_router(auth.router)
+
+db_dependency = Annotated[Session, Depends(get_db)]
 init_db()
 
 @app.get("/")

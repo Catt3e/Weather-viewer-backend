@@ -1,4 +1,6 @@
-from fastapi import Response
+from http.client import HTTPException
+
+from fastapi import Response, Request
 
 from app.core.exception import error_exception_handler
 from app.core.app_status import app_status
@@ -9,14 +11,14 @@ from sqlalchemy.orm import Session
 from app.models.user import User
 from app.utils.security import *
 
-from app.utils import get_password_hash, verify_password, create_access_token, create_refresh_token
+# from app.utils.security import get_password_hash, verify_password, create_access_token, create_refresh_token
 
-def authenticate_user(response: Response, user_data: LoginRequest, db: Session):
+async def authenticate_user(response: Response, user_data: LoginRequest, db: Session):
     try:
         # Check if user exists by email or username
         user = validate_credentials(user_data, db)
         if not user:
-            raise error_exception_handler(app_status=app_status.ERROR_401_AUTHENTICATION_FAILED, details="Invalid credentials")
+            raise error_exception_handler(app_status=app_status.ERROR_401_AUTHENTICATED_FAILED, details="Invalid email/username or password")
         
         # Create access and refresh tokens
         access_token = create_access_token({'sub': str(user.id)})
@@ -46,18 +48,72 @@ def authenticate_user(response: Response, user_data: LoginRequest, db: Session):
             samesite="strict"
         )
 
+    except HTTPException:
+        raise
+
     except Exception as e:
         message = "Authentication failed: " + str(e)
-        raise error_exception_handler(app_status=app_status.ERROR_401_AUTHENTICATION_FAILED, details=message)
+        raise error_exception_handler(app_status=app_status.ERROR_500_INTERNAL_SERVER_ERROR, details=message)
     return {"access_token": access_token, "token_type": "bearer"}
 
-def logout():
-    # Implement logout logic here
-    pass
+def logout(request: Request, response: Response, db: Session):
+    refresh_token = request.get_cookie("refresh_token")
+    refresh_token_record = db.query(RefreshToken).filter(RefreshToken.token == refresh_token).first()
+    if refresh_token_record and not refresh_token_record.revoked:
+        refresh_token_record.revoked = True
+        db.commit()
 
-def register(user_data: UserCreate, db: Session):
-    # Implement user registration logic here
-    pass
+    response.delete_cookie(key="refresh_token")
+    return {"message": "Successfully logged out"}
+
+def register(response: Response, user_data: UserCreate, db: Session):
+    try:
+        user = get_user_by_email(user_data.email, db) or get_user_by_username(user_data.username, db)
+        if user:
+            raise error_exception_handler(app_status=app_status.ERROR_400_BAD_REQUEST, details="Email or username already exists")
+        message = verify_user_data(user_data)
+        if message:
+            raise error_exception_handler(app_status=app_status.ERROR_400_BAD_REQUEST, details=message)
+
+        hashed_password = get_password_hash(user_data.password)
+
+        new_user = User(
+            username=user_data.username,
+            first_name=user_data.first_name,
+            last_name=user_data.last_name,
+            email=user_data.email,
+            hashed_password=hashed_password,
+            birthdate=user_data.birthdate,
+        )
+        db.add(new_user)
+        db.commit()
+        db.refresh(new_user)
+
+        access_token = create_access_token({'sub': str(new_user.id)})
+        refresh_token = create_refresh_token({'sub': str(new_user.id)})
+        refresh_token_record = RefreshToken(
+            user_id=new_user.id, 
+            token=refresh_token,
+            expire_at=datetime.utcnow() + timedelta(minutes=settings.REFRESH_TOKEN_EXPIRE_MINUTES),
+            revoked=False
+        )
+        db.add(refresh_token_record)
+        db.commit()
+
+        response.set_cookie(
+            key="refresh_token",
+            value=refresh_token,
+            httponly=True,
+            secure=False,   # For development only. Set to True in production.
+            samesite="strict"
+        )
+    except HTTPException:
+        raise
+    except Exception as e:
+        message = "Registration failed: " + str(e)
+        raise error_exception_handler(app_status=app_status.ERROR_500_INTERNAL_SERVER_ERROR, details=message)
+    
+    return {"access_token": access_token, "token_type": "bearer"}
 
 def get_current_user(token: str, db: Session):
     # Implement logic to get the current user based on the provided token

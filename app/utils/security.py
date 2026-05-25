@@ -1,4 +1,6 @@
 from datetime import timedelta, datetime
+
+from sympy import re
 from app.core.config import *
 from typing import Optional
 from jose import JWTError, jwt
@@ -71,3 +73,12 @@ def get_user_by_username(username: str, db: Session):
         return db.query(User).filter(User.username == username).first()
     except Exception as e:
         return None
+    
+def verify_user_data(user: UserCreate):
+    if not user.email or not user.username or not user.first_name or not user.last_name or not user.password:
+        return "Invalid creadentials: Missing required fields"
+    
+    regex_email = r'^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$'
+    if not re.match(regex_email, user.email):
+        return "Invalid credentials: Please enter a valid email address"
+    return None
