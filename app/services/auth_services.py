@@ -6,14 +6,14 @@ from app.core.exception import error_exception_handler
 from app.core.app_status import app_status
 
 from app.models.refresh_token import RefreshToken
-from app.schemas.user import LoginRequest, UserCreate
+from app.schemas.user import LoginRequest, RegisterRequest
 from sqlalchemy.orm import Session
 from app.models.user import User
 from app.utils.security import *
 
 # from app.utils.security import get_password_hash, verify_password, create_access_token, create_refresh_token
 
-async def authenticate_user(response: Response, user_data: LoginRequest, db: Session):
+async def auth_login(response: Response, user_data: LoginRequest, db: Session):
     try:
         # Check if user exists by email or username
         user = validate_credentials(user_data, db)
@@ -56,8 +56,8 @@ async def authenticate_user(response: Response, user_data: LoginRequest, db: Ses
         raise error_exception_handler(app_status=app_status.ERROR_500_INTERNAL_SERVER_ERROR, details=message)
     return {"access_token": access_token, "token_type": "bearer"}
 
-def logout(request: Request, response: Response, db: Session):
-    refresh_token = request.get_cookie("refresh_token")
+async def auth_logout(request: Request, response: Response, db: Session):
+    refresh_token = request.cookies.get("refresh_token")
     refresh_token_record = db.query(RefreshToken).filter(RefreshToken.token == refresh_token).first()
     if refresh_token_record and not refresh_token_record.revoked:
         refresh_token_record.revoked = True
@@ -66,7 +66,7 @@ def logout(request: Request, response: Response, db: Session):
     response.delete_cookie(key="refresh_token")
     return {"message": "Successfully logged out"}
 
-def register(response: Response, user_data: UserCreate, db: Session):
+async def auth_register(response: Response, user_data: RegisterRequest, db: Session):
     try:
         user = get_user_by_email(user_data.email, db) or get_user_by_username(user_data.username, db)
         if user:
@@ -83,7 +83,7 @@ def register(response: Response, user_data: UserCreate, db: Session):
             last_name=user_data.last_name,
             email=user_data.email,
             hashed_password=hashed_password,
-            birthdate=user_data.birthdate,
+            birthdate=str(user_data.birthdate) if user_data.birthdate else None,
         )
         db.add(new_user)
         db.commit()

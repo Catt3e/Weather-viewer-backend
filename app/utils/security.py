@@ -13,10 +13,12 @@ from app.models.user import User
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="login")
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 
-def get_password_hash(password: str):
+def get_password_hash(password: str) -> str:
+    if len(password.encode("utf-8")) > 72:
+        return "Password must be shorter than 72 bytes"
     return pwd_context.hash(password)
 
-def verify_password(plain_password: str, hashed_password: str):
+def verify_password(plain_password: str, hashed_password: str) -> bool:
     return pwd_context.verify(plain_password, hashed_password)
 
 def create_access_token(data: dict, expires_delta: Optional[timedelta] = None):
@@ -74,11 +76,21 @@ def get_user_by_username(username: str, db: Session):
     except Exception as e:
         return None
     
-def verify_user_data(user: UserCreate):
-    if not user.email or not user.username or not user.first_name or not user.last_name or not user.password:
+def verify_user_data(user: RegisterRequest):
+    if (
+        not user.email 
+        or not user.username 
+        or not user.first_name 
+        or not user.last_name 
+        or not user.password
+    ):
         return "Invalid creadentials: Missing required fields"
     
-    regex_email = r'^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$'
-    if not re.match(regex_email, user.email):
-        return "Invalid credentials: Please enter a valid email address"
+    # Email is set as EmailStr in the schema, so it will be validated by Pydantic. No need to check format here.
+    
+    if user.birthdate:
+        try:
+            datetime.strptime(user.birthdate, "%Y-%m-%d")
+        except ValueError:
+            return "Invalid credentials: Birthdate must be in YYYY-MM-DD format"
     return None

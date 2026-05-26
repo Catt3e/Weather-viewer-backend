@@ -1,3 +1,5 @@
+from datetime import datetime
+
 from app.core.database import Base
 from sqlalchemy import Column, Integer, String
 from sqlalchemy.orm import relationship
@@ -13,7 +15,7 @@ class User(Base):
     hashed_password = Column(String(255), nullable=False)
     birthdate = Column(String(10), nullable=True)
 
-    created_at = Column(String(20), nullable=False)
+    created_at = Column(String(20), nullable=False, default=datetime.utcnow().isoformat())
 
     def __repr__(self):
         return f"<User(id={self.id}, username='{self.username}', email='{self.email}')>"
