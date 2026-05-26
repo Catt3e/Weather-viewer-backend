@@ -5,10 +5,12 @@ from app.core.config import *
 from typing import Optional
 from jose import JWTError, jwt
 from passlib.context import CryptContext
-from fastapi.security import OAuth2PasswordBearer
+from fastapi.security import OAuth2PasswordBearer, HTTPAuthorizationCredentials
 from app.schemas import *
 from sqlalchemy.orm import Session
 from app.models.user import User
+from app.core.exception import error_exception_handler
+from app.core.app_status import app_status
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="login")
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
@@ -94,3 +96,22 @@ def verify_user_data(user: RegisterRequest):
         except ValueError:
             return "Invalid credentials: Birthdate must be in YYYY-MM-DD format"
     return None
+    
+def get_current_user(credentials: HTTPAuthorizationCredentials, db: Session):
+    if not credentials or not credentials.credentials:
+        raise error_exception_handler(app_status=app_status.ERROR_401_AUTHENTICATED_FAILED, details="Missing or invalid credentials")
+    token = credentials.credentials
+
+    payload = verify_access_token(token)
+    if not payload:
+        raise error_exception_handler(app_status=app_status.ERROR_401_AUTHENTICATED_FAILED, details="Invalid or expired token")
+    
+    user_id = payload.get("sub")
+    if not user_id:
+        raise error_exception_handler(app_status=app_status.ERROR_401_AUTHENTICATED_FAILED, details="Invalid token payload")
+    
+    db_user = db.query(User).filter(User.id == user_id).first()
+    if not db_user:
+        raise error_exception_handler(app_status=app_status.ERROR_401_AUTHENTICATED_FAILED, details="User not found")
+    
+    return db_user

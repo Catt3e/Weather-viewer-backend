@@ -12,7 +12,7 @@ class SavedLocation(Base):
     city_name = Column(String(255), nullable=False)
     latitude = Column(String(50), nullable=False)
     longitude = Column(String(50), nullable=False)
-    label = Column(String(255), nullable=True)
+    label = Column(String(255), default="New Saved Location")
     pinned = Column(Boolean, default=0)
 
     created_at = Column(String(20), nullable=False, default=datetime.utcnow().isoformat())

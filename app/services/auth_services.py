@@ -11,8 +11,6 @@ from sqlalchemy.orm import Session
 from app.models.user import User
 from app.utils.security import *
 
-# from app.utils.security import get_password_hash, verify_password, create_access_token, create_refresh_token
-
 async def auth_login(response: Response, user_data: LoginRequest, db: Session):
     try:
         # Check if user exists by email or username
@@ -116,5 +114,44 @@ async def auth_register(response: Response, user_data: RegisterRequest, db: Sess
     return {"access_token": access_token, "token_type": "bearer"}
 
 def get_current_user(token: str, db: Session):
-    # Implement logic to get the current user based on the provided token
-    pass
+    payload = verify_access_token(token)
+    if not payload:
+        return None
+    user_id = payload.get("sub")
+    if not user_id:
+        return None
+    return db.query(User).filter(User.id == user_id).first()
+
+async def auth_refresh(token: str, response: Response, db: Session):
+    payload = verify_refresh_token(token)
+    if not payload:
+        raise error_exception_handler(app_status=app_status.ERROR_401_INVALID_TOKEN, details="Invalid refresh token")
+    
+    stored_token = db.query(RefreshToken).filter(
+        RefreshToken.token == token, 
+        RefreshToken.revoked == False
+        ).first()
+    if not stored_token or stored_token.expire_at < datetime.utcnow():
+        raise error_exception_handler(app_status=app_status.ERROR_401_INVALID_TOKEN, details="Refresh token expired or revoked")
+    
+    new_access_token = create_access_token({'sub': str(stored_token.user_id)})
+    new_refresh_token = create_refresh_token({'sub': str(stored_token.user_id)})
+
+    stored_token.revoked = True
+    
+    db.add(RefreshToken(
+        token = new_refresh_token,
+        user_id = stored_token.user_id,
+        expire_at = datetime.utcnow() + timedelta(minutes=settings.REFRESH_TOKEN_EXPIRE_MINUTES)
+    ))
+    db.commit()
+
+    response.set_cookie(
+        key="refresh_token",
+        value=new_refresh_token,
+        httponly=True,
+        secure=False,   # For development only. Set to True in production.
+        samesite="strict",
+        max_age=settings.REFRESH_TOKEN_EXPIRE_MINUTES * 60
+    )
+    return {"access_token": new_access_token, "token_type": "bearer"}
